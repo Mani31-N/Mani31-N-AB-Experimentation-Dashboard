@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>A/B Experimentation Studio — Product Analytics Dashboard</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Sticky Top Command Bar -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-row">
+        <div class="brand">
+          <div class="brand-mark">A/B</div>
+          <div>
+            <h1>
+              Experimentation &amp; Product Analytics Studio
+              <span class="dataset-pill">ab_data.csv</span>
+            </h1>
+            <p class="brand-sub" id="brandSub">
+              Loading experiment window…
+            </p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <button class="btn" id="btnExportCsv" title="Export filtered daily summary as CSV">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Export CSV
+          </button>
+          <button class="btn" id="btnPrint" title="Print or save full report as PDF">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            Report PDF
+          </button>
+          <button class="btn btn-icon" id="btnTheme" title="Toggle Light / Dark mode" aria-label="Toggle theme">
+            <svg id="themeIcon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" role="tablist" aria-label="Dashboard Sections">
+        <button class="tab-btn active" role="tab" data-tab="overview">
+          Overview &amp; Verdict
+        </button>
+        <button class="tab-btn" role="tab" data-tab="stats">
+          Statistical Rigor
+          <span class="tab-badge">Bayes + Seq</span>
+        </button>
+        <button class="tab-btn" role="tab" data-tab="temporal">
+          Temporal &amp; Segments
+          <span class="tab-badge">7×24</span>
+        </button>
+        <button class="tab-btn" role="tab" data-tab="quality">
+          Data Quality &amp; SQL
+          <span class="tab-badge">7 CTEs</span>
+        </button>
+        <button class="tab-btn" role="tab" data-tab="funnel">
+          Funnel &amp; Guardrails
+          <span class="tab-badge">CSV Loader</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="main">
+    <!-- Persistent Global Filter Ribbon -->
+    <section class="filter-bar" aria-label="Global Experiment Filters">
+      <div class="filter-group">
+        <label class="filter-label" for="modeSelect">Dataset Cleaning Mode</label>
+        <select id="modeSelect" class="filter-control">
+          <option value="clean_first">Clean: Aligned &amp; Deduped (Keep First)</option>
+          <option value="clean_last">Clean: Aligned &amp; Deduped (Keep Last)</option>
+          <option value="aligned">Aligned Only (incl. 1 repeat user)</option>
+          <option value="raw">Raw Assigned (ITT — incl. 3,893 mismatches)</option>
+        </select>
+      </div>
+
+      <div class="filter-group">
+        <label class="filter-label" for="presetSelect">Window Preset</label>
+        <select id="presetSelect" class="filter-control">
+          <option value="all">All Calendar Days (Jan 2–24)</option>
+          <option value="full_days">Full 24h Days Only (Jan 3–23)</option>
+          <option value="week1">Week 1 (Jan 2–9)</option>
+          <option value="week2">Week 2 (Jan 10–16)</option>
+          <option value="week3">Week 3 (Jan 17–24)</option>
+          <option value="weekdays">Weekdays Only (Mon–Fri)</option>
+          <option value="weekends">Weekends Only (Sat–Sun)</option>
+        </select>
+      </div>
+
+      <div class="filter-group">
+        <label class="filter-label">Date Range</label>
+        <div class="date-range-wrap">
+          <input type="date" id="dateStart" class="filter-control" />
+          <span>to</span>
+          <input type="date" id="dateEnd" class="filter-control" />
+        </div>
+      </div>
+
+      <div class="filter-group">
+        <label class="filter-label" for="daypartSelect">Day-Part (Timestamp Hour)</label>
+        <select id="daypartSelect" class="filter-control">
+          <option value="all">All Hours (00:00–23:59)</option>
+          <option value="night">Night (00:00–05:59)</option>
+          <option value="morning">Morning (06:00–11:59)</option>
+          <option value="afternoon">Afternoon (12:00–17:59)</option>
+          <option value="evening">Evening (18:00–23:59)</option>
+        </select>
+      </div>
+
+      <div class="filter-group">
+        <label class="filter-label" for="alphaSelect">Significance <span style="text-transform:none;">α</span></label>
+        <select id="alphaSelect" class="filter-control">
+          <option value="0.01">α = 0.01 (99% CI)</option>
+          <option value="0.05" selected>α = 0.05 (95% CI)</option>
+          <option value="0.10">α = 0.10 (90% CI)</option>
+        </select>
+      </div>
+
+      <div class="filter-group">
+        <label class="filter-label">Test Tails</label>
+        <div class="segmented" role="group" aria-label="Hypothesis test tails">
+          <button class="seg-btn active" data-tail="two">Two-sided</button>
+          <button class="seg-btn" data-tail="one">One-sided (T &gt; C)</button>
+        </div>
+      </div>
+
+      <div class="filter-meta">
+        <span id="filterSummary" class="tabular"></span>
+        <button class="filter-reset" id="btnResetFilters">Reset</button>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- TAB 1: OVERVIEW & VERDICT                                          -->
+    <!-- ================================================================== -->
+    <section id="tab-overview" class="tab-panel active">
+      <div id="verdictBanner" class="verdict-banner hold"></div>
+      <div id="kpiGrid" class="kpi-grid"></div>
+
+      <div class="grid-12">
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Conversion Rate &amp; Confidence Interval Comparison</h2>
+              <p class="card-sub">Wilson score intervals for each arm — overlapping CIs indicate statistical uncertainty.</p>
+            </div>
+            <div class="legend-inline">
+              <span class="legend-item"><span class="dot ctrl"></span>Control (old_page)</span>
+              <span class="legend-item"><span class="dot trt"></span>Treatment (new_page)</span>
+            </div>
+          </div>
+          <div id="chartComparisonBars" class="chart-wrap"></div>
+          <div id="comparisonNote" class="chart-note"></div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Sample Ratio Mismatch (SRM) Check</h2>
+              <p class="card-sub">Chi-square goodness-of-fit against intended 50.0% / 50.0% randomization split.</p>
+            </div>
+            <span id="srmBadge" class="status-pill pass">SRM PASS</span>
+          </div>
+          <div id="chartSrmBalance" class="chart-wrap"></div>
+          <div id="srmNote" class="chart-note"></div>
+        </article>
+      </div>
+
+      <div class="grid-2">
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Conversion Rate Trajectory</h2>
+              <p class="card-sub">Daily rates with partial boundary days shaded (Jan 2 &amp; Jan 24).</p>
+            </div>
+            <div class="segmented" id="trendModeSeg">
+              <button class="seg-btn active" data-trend="daily">Daily</button>
+              <button class="seg-btn" data-trend="cumulative">Cumulative</button>
+              <button class="seg-btn" data-trend="rolling">7d Rolling</button>
+            </div>
+          </div>
+          <div id="chartDailyTrend" class="chart-wrap"></div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Cumulative Lift &amp; Confidence Fan (T − C)</h2>
+              <p class="card-sub">Running absolute difference in percentage points with Newcombe-Wilson CI ribbon.</p>
+            </div>
+            <div class="legend-inline">
+              <span class="legend-item"><span class="legend-swatch" style="background:var(--trt)"></span>Cumulative Lift</span>
+              <span class="legend-item"><span class="legend-swatch" style="background:var(--fail)"></span>Null (0 pp)</span>
+            </div>
+          </div>
+          <div id="chartLiftFan" class="chart-wrap"></div>
+        </article>
+      </div>
+
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Executive Findings &amp; Recommended Next Steps</h2>
+            <p class="card-sub">Synthesized directly from the currently filtered cohort and SQLite experiment tables.</p>
+          </div>
+        </div>
+        <div id="insightsGrid" class="insights-grid"></div>
+      </article>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- TAB 2: STATISTICAL RIGOR                                           -->
+    <!-- ================================================================== -->
+    <section id="tab-stats" class="tab-panel">
+      <div class="grid-2">
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Null Sampling Distribution &amp; Rejection Region</h2>
+              <p class="card-sub" id="zDistSub">Standard Normal Z under H₀: p_treatment = p_control</p>
+            </div>
+            <span id="zDistBadge" class="status-pill neutral">z = —</span>
+          </div>
+          <div id="chartZDist" class="chart-wrap"></div>
+          <div id="zDistNote" class="chart-note"></div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Bayesian Beta-Binomial Posterior</h2>
+              <p class="card-sub">Posterior probability density of true conversion rate given Beta(α₀, β₀) prior.</p>
+            </div>
+            <select id="priorSelect" class="filter-control" style="height:28px;font-size:11.5px;">
+              <option value="1,1">Uniform Beta(1, 1)</option>
+              <option value="0.5,0.5">Jeffreys Beta(0.5, 0.5)</option>
+              <option value="12,88">Informative Beta(12, 88)</option>
+            </select>
+          </div>
+          <div id="chartBayes" class="chart-wrap"></div>
+          <div id="bayesNote" class="chart-note"></div>
+        </article>
+      </div>
+
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Hypothesis Testing &amp; Effect-Size Matrix</h2>
+            <p class="card-sub">Cross-checking conclusion stability across parametric, non-parametric, and risk-ratio estimators.</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table id="testsTable">
+            <thead>
+              <tr>
+                <th>Statistical Test / Metric</th>
+                <th class="num">Statistic / Estimate</th>
+                <th class="num">Confidence Interval</th>
+                <th class="num">p-value</th>
+                <th>Decision at <span style="text-transform:none;">α</span></th>
+                <th>Notes</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </article>
+
+      <div class="grid-2">
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Sequential Testing &amp; Peeking Monitor</h2>
+              <p class="card-sub">Elapsed 24-hour experiment days 1–22 (clean deduplicated cohort) vs O'Brien-Fleming α-spending boundary.</p>
+            </div>
+          </div>
+          <div id="chartSequential" class="chart-wrap"></div>
+          <div class="chart-note">
+            <strong>Why peeking matters:</strong> Checking a fixed ±1.96 threshold daily inflates false positives from 5% to ~25–30%.
+            The <strong>O'Brien-Fleming boundary</strong> (dashed) stays strict early and converges to ±1.96 at day 22.
+            Notice the z-score never crosses either boundary — confirming no hidden early winner.
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Multivariate Logistic Regression (Adjusted Odds Ratios)</h2>
+              <p class="card-sub">Exact MLE Logit: <span class="mono">converted ~ treatment + weekend + daypart + week</span> (clean cohort).</p>
+            </div>
+          </div>
+          <div id="chartOddsForest" class="chart-wrap"></div>
+          <div class="chart-note">
+            Controlling for day-of-week, hour-of-day, and experiment week produces virtually zero change in the treatment effect
+            (<strong>OR ≈ 0.985, p ≈ 0.19</strong>), confirming proper randomization with no temporal confounding.
+          </div>
+        </article>
+      </div>
+
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Interactive Power &amp; Sample Size Calculator</h2>
+            <p class="card-sub">Test what sample size and duration would be needed to detect a true lift — and evaluate this experiment's observed MDE.</p>
+          </div>
+        </div>
+        <div class="calc-layout">
+          <div class="slider-panel">
+            <div class="slider-row">
+              <div class="slider-head"><span>Baseline Conversion Rate</span><strong id="lblBaseline">12.04%</strong></div>
+              <input type="range" id="slBaseline" min="2" max="40" step="0.1" value="12.04" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><span>Minimum Detectable Effect (abs pp)</span><strong id="lblMde">0.50 pp</strong></div>
+              <input type="range" id="slMde" min="0.1" max="3.0" step="0.05" value="0.50" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><span>Target Statistical Power (1 − β)</span><strong id="lblPower">80%</strong></div>
+              <input type="range" id="slPower" min="50" max="99" step="1" value="80" />
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><span>Daily Combined Traffic</span><strong id="lblTraffic">13,208 / day</strong></div>
+              <input type="range" id="slTraffic" min="1000" max="50000" step="500" value="13200" />
+            </div>
+            <button class="btn" id="btnSyncCalc">Sync to Filtered Cohort</button>
+          </div>
+          <div>
+            <div class="calc-outputs" id="calcOutputs"></div>
+            <div id="chartPowerCurve" class="chart-wrap"></div>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- TAB 3: TEMPORAL & SEGMENTS                                         -->
+    <!-- ================================================================== -->
+    <section id="tab-temporal" class="tab-panel">
+      <div class="grid-2">
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Day-of-Week Conversion Rate &amp; Lift</h2>
+              <p class="card-sub">Checking whether treatment performs differently on weekdays vs weekends.</p>
+            </div>
+            <div class="legend-inline">
+              <span class="legend-item"><span class="dot ctrl"></span>Control</span>
+              <span class="legend-item"><span class="dot trt"></span>Treatment</span>
+            </div>
+          </div>
+          <div id="chartDow" class="chart-wrap"></div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Novelty &amp; Primacy Effect Check (Weekly Cohorts)</h2>
+              <p class="card-sub">Forest plot of elapsed 24h week cohorts + linear drift test across days 1–22.</p>
+            </div>
+          </div>
+          <div id="chartNovelty" class="chart-wrap"></div>
+          <div id="noveltyNote" class="chart-note"></div>
+        </article>
+      </div>
+
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Hourly Profile (00:00–23:59) — Traffic &amp; Conversion Rate</h2>
+            <p class="card-sub">Bars show total filtered traffic volume; lines track Control vs Treatment hourly conversion rate.</p>
+          </div>
+        </div>
+        <div id="chartHourly" class="chart-wrap"></div>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Day-of-Week × Hour-of-Day Heatmap (7 × 24)</h2>
+            <p class="card-sub">Hover any cell to inspect exact user counts, conversion rates, and treatment lift.</p>
+          </div>
+          <div class="segmented" id="heatmapMetricSeg">
+            <button class="seg-btn active" data-hm="lift">Lift (T − C pp)</button>
+            <button class="seg-btn" data-hm="cr">Combined CR %</button>
+            <button class="seg-btn" data-hm="traffic">Traffic Volume</button>
+            <button class="seg-btn" data-hm="mismatch">Mismatch Rate %</button>
+          </div>
+        </div>
+        <div id="chartHeatmap" class="chart-wrap"></div>
+        <div id="heatmapLegend" class="heatmap-legend"></div>
+      </article>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- TAB 4: DATA QUALITY & SQL                                          -->
+    <!-- ================================================================== -->
+    <section id="tab-quality" class="tab-panel">
+      <div class="grid-2">
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Data Hygiene Waterfall</h2>
+              <p class="card-sub">From 294,478 raw log rows down to 290,584 clean unique users (0 nulls, 0 exact duplicates).</p>
+            </div>
+          </div>
+          <div id="chartWaterfall" class="chart-wrap"></div>
+          <div class="chart-note">
+            Every step above is enforced reproducibly in <span class="mono">sql/analysis_queries.sql</span> and <span class="mono">data/ab_testing.db</span>.
+            Try switching the top-bar <strong>Dataset Cleaning Mode</strong> to compare Clean vs Raw ITT.
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Group × Landing Page Assignment Matrix</h2>
+              <p class="card-sub">Detecting logged assignment errors before running inference.</p>
+            </div>
+          </div>
+          <div id="matrixContainer"></div>
+          <div id="matrixAnomalyNote" class="chart-note" style="margin-top:14px;"></div>
+        </article>
+      </div>
+
+      <div class="grid-2">
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Daily Assignment Mismatch Rate (%)</h2>
+              <p class="card-sub">Checks whether instrumentation errors clustered during a single outage or occurred uniformly.</p>
+            </div>
+          </div>
+          <div id="chartMismatchTrend" class="chart-wrap"></div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Duplicate User Forensics (3,894 Repeat IDs)</h2>
+              <p class="card-sub">All 3,894 duplicate <span class="mono">user_id</span>s appear exactly twice; 3,893 pair one aligned + one mismatched row.</p>
+            </div>
+          </div>
+          <div class="table-wrap" style="margin-bottom:12px;">
+            <table id="dupTable">
+              <thead>
+                <tr>
+                  <th>Exposure Pattern</th>
+                  <th class="num">Users</th>
+                  <th class="num">Conv. Flips</th>
+                  <th class="num">Flip Rate</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div id="chartDupGaps" class="chart-wrap"></div>
+        </article>
+      </div>
+
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">SQL Analysis Studio (CTEs &amp; Window Functions)</h2>
+            <p class="card-sub">Executed verbatim against local SQLite database <span class="mono">data/ab_testing.db</span>. Click any query to inspect SQL and live output.</p>
+          </div>
+        </div>
+        <div class="sql-studio">
+          <div class="sql-list" id="sqlList"></div>
+          <div>
+            <div class="code-box">
+              <button class="copy-btn" id="btnCopySql">Copy SQL</button>
+              <pre id="sqlCode"></pre>
+            </div>
+            <div class="card-sub" style="margin-bottom:8px;font-weight:700;" id="sqlOutLabel">Executed SQL Output</div>
+            <div class="table-wrap">
+              <table id="sqlResultTable">
+                <thead></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- TAB 5: FUNNEL & GUARDRAILS                                         -->
+    <!-- ================================================================== -->
+    <section id="tab-funnel" class="tab-panel">
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Project Scope Honesty &amp; Dataset Coverage</h2>
+            <p class="card-sub">Transparent mapping between the Product Analytics brief and what <span class="mono">ab_data.csv</span> actually contains — zero fabricated metrics.</p>
+          </div>
+        </div>
+        <div class="scope-grid">
+          <div class="scope-card covered">
+            <span class="status-pill pass">✓ Covered</span>
+            <div>
+              <strong>A/B Experiment Evaluation</strong>
+              <div class="card-sub">Full hypothesis suite (Z-test, χ², Welch t, Logit MLE), Wilson/Newcombe CIs, Bayesian posterior, and Ship/Hold decision engine powered by <span class="mono">ab_data.csv</span>.</div>
+            </div>
+          </div>
+          <div class="scope-card covered">
+            <span class="status-pill pass">✓ Covered</span>
+            <div>
+              <strong>Sample Ratio Mismatch (SRM) &amp; Hygiene</strong>
+              <div class="card-sub">Chi-square 50/50 split check across Raw, Aligned, and Clean stages, plus mismatch outage check and duplicate <span class="mono">user_id</span> forensics.</div>
+            </div>
+          </div>
+          <div class="scope-card covered">
+            <span class="status-pill pass">✓ Covered</span>
+            <div>
+              <strong>SQL (CTEs &amp; Window Functions) + Python Stats</strong>
+              <div class="card-sub">Reproducible <span class="mono">sql/analysis_queries.sql</span>, SQLite DB (<span class="mono">data/ab_testing.db</span>), and zero-dependency Python pipeline (<span class="mono">scripts/analyze.py</span>).</div>
+            </div>
+          </div>
+          <div class="scope-card covered">
+            <span class="status-pill pass">✓ Covered</span>
+            <div>
+              <strong>Sequential Peeking &amp; Novelty Effect Tests</strong>
+              <div class="card-sub">O'Brien-Fleming α-spending boundary across 22 full 24h days, weekly cohort forest plot, and linear lift drift test.</div>
+            </div>
+          </div>
+          <div class="scope-card missing">
+            <span class="status-pill warn">⚠ Missing CSV</span>
+            <div>
+              <strong>Multi-Step Event Funnel (View → Cart → Checkout → Payment)</strong>
+              <div class="card-sub"><span class="mono">ab_data.csv</span> records only binary <span class="mono">converted (0/1)</span>. Supply the Kaggle <em>E-Commerce Behavior Data</em> CSV below to populate real step-by-step drop-off charts.</div>
+            </div>
+          </div>
+          <div class="scope-card missing">
+            <span class="status-pill warn">⚠ Missing Cols</span>
+            <div>
+              <strong>Device Segments &amp; Guardrail Metrics (Refund / Latency)</strong>
+              <div class="card-sub">No <span class="mono">device</span>, <span class="mono">country</span>, <span class="mono">revenue</span>, <span class="mono">refund_flag</span>, or <span class="mono">page_latency_ms</span> columns exist in <span class="mono">ab_data.csv</span>. Only real timestamp segments are analyzed here.</div>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Optional Client-Side Event Funnel CSV Analyzer</h2>
+            <p class="card-sub">Drop any e-commerce event log CSV containing <span class="mono">user_id</span> + <span class="mono">event_type</span> (e.g. Kaggle Multi-Category Store: <span class="mono">view, cart, purchase</span>) to compute real funnel drop-off right in your browser. Files stay 100% local.</p>
+          </div>
+        </div>
+        <div class="dropzone" id="funnelDropzone">
+          <input type="file" id="funnelFileInput" accept=".csv,text/csv" hidden />
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="var(--ctrl)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          <h4>Click or drag &amp; drop an Event Log CSV file</h4>
+          <p>Auto-detects <span class="mono">event_type</span>, <span class="mono">user_id</span>, optional <span class="mono">price</span> &amp; <span class="mono">category_code</span>/<span class="mono">device</span> columns (processes up to ~250k rows instantaneously).</p>
+        </div>
+        <div id="funnelOutput" style="margin-top:16px;display:none;"></div>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Recommended Production Instrumentation Schema</h2>
+            <p class="card-sub">Add these columns to close the loop on full funnel drop-off, heterogeneity, and guardrail monitoring.</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Field / Metric</th>
+                <th>Type</th>
+                <th>Role in Experiment</th>
+                <th>Target Guardrail / Check</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td class="mono">event_name</td><td>ENUM</td><td>Funnel stages (<span class="mono">view → cart → checkout → purchase</span>)</td><td>Step conversion &amp; drop-off %</td></tr>
+              <tr><td class="mono">device_type / os</td><td>STRING</td><td>Segment / heterogeneity slicing</td><td>No regression on Mobile Web / iOS</td></tr>
+              <tr><td class="mono">page_latency_ms</td><td>INT</td><td>Guardrail metric (p50 / p95 / p99)</td><td>≤ +50 ms p95 vs Control</td></tr>
+              <tr><td class="mono">order_value_usd</td><td>FLOAT</td><td>Revenue / AOV &amp; ARPU</td><td>Non-inferior or positive lift</td></tr>
+              <tr><td class="mono">refund_flag / return_amt</td><td>BOOL / FLOAT</td><td>Long-term quality guardrail</td><td>No significant uptick within 14–30d</td></tr>
+              <tr><td class="mono">assignment_id</td><td>UUID</td><td>Server-side sticky bucketing key</td><td>Eliminates the 3,893 mismatch rows seen here</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Built from <strong>ab_data.csv</strong> · SQLite DB: <span class="mono">data/ab_testing.db</span> · Reproducible Python Pipeline: <span class="mono">scripts/analyze.py</span></span>
+    <span id="footerStamp"></span>
+  </footer>
+
+  <!-- Shared Interactive Floating Tooltip -->
+  <div id="tooltip" class="tooltip" role="status" aria-hidden="true"></div>
+
+  <script src="data.js"></script>
+  <script src="charts.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
